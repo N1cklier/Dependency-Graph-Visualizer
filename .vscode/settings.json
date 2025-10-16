@@ -1,0 +1,9 @@
+{
+    "code-runner.executorMap": {
+        "cpp": "cd $dir && cmd /c run.bat"
+    },
+    "files.associations": {
+        "optional": "cpp",
+        "stdexcept": "cpp"
+    }
+}
