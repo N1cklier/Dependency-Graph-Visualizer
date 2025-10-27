@@ -1,0 +1,15 @@
+# Временные файлы компиляции в src
+src/*.exe
+src/*.obj
+src/*.o
+
+# Временные файлы
+temp_package.xml
+*.tmp
+
+# Мусор VS Code (но НЕ настройки!)
+tempCodeRunnerFile.*
+
+# Системные файлы
+.DS_Store
+Thumbs.db

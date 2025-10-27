@@ -1,6 +1,11 @@
 @echo off
-g++ -g -o DepViz.exe *.cpp || (
-    call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
-    cl.exe /EHsc /Fe:DepViz.exe *.cpp
+if not exist build mkdir build
+g++ -static -static-libgcc -static-libstdc++ -o build\DepViz.exe src\DepViz.cpp -lcurl
+if %errorlevel% neq 0 (
+    echo Error Compilation!
+    pause
+    exit /b 1
 )
+cd build
 DepViz.exe
+cd ..

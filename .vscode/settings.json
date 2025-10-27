@@ -1,9 +1,12 @@
 {
     "code-runner.executorMap": {
-        "cpp": "cd $dir && cmd /c run.bat"
+        "cpp": "cd $dir && g++ -static -static-libgcc -static-libstdc++ $fileName -o $fileNameWithoutExtension.exe && $dir$fileNameWithoutExtension.exe"
     },
     "files.associations": {
         "optional": "cpp",
         "stdexcept": "cpp"
-    }
+    },
+    "code-runner.cwd": "$dir",
+    "code-runner.runInTerminal": true,
+    "code-runner.saveFileBeforeRun": true
 }
