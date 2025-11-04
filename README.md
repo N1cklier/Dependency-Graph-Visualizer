@@ -6,7 +6,7 @@
 
 Разработан инструмент визуализации графа зависимостей для менеджера пакетов. Особенность проекта - самостоятельная реализация анализа зависимостей без использования готовых менеджеров пакетов или библиотек.
 
-CLI-приложение анализирует зависимости пакетов .NET (NuGet) и предоставляет информацию о прямых зависимостях заданного пакета.
+CLI-приложение анализирует зависимости пакетов .NET (NuGet) и строит полный граф зависимостей с учетом транзитивности, фильтрации и обработки циклических зависимостей.
 
 ## Функции и настройки
 
@@ -18,7 +18,10 @@ CLI-приложение анализирует зависимости паке�
 - **Получение зависимостей** из NuGet репозитория
 - **Парсинг .nuspec файлов** в формате XML
 - **Два режима работы** - реальный и тестовый
-- **Вывод прямых зависимостей** заданного пакета
+- **Построение графа зависимостей** алгоритмом BFS
+- **Фильтрация пакетов** по подстроке
+- **Обработка циклических зависимостей**
+- **Ограничение глубины анализа**
 
 ### Настраиваемые параметры (*.ini)
 
@@ -41,6 +44,7 @@ CLI-приложение анализирует зависимости паке�
 - Невалидные URL адреса репозиториев
 - Ошибки сети при загрузке зависимостей
 - Отсутствие интернет-соединения
+- Циклические зависимости
 
 ## Сборка проекта и запуск
 
@@ -65,36 +69,49 @@ g++ -static -static-libgcc -static-libstdc++ -o build/DepViz.exe src/DepViz.cpp
 
 **examples/config.ini (тестовый режим):**
 ```ini
-package_name = Microsoft.Extensions.DependencyInjection
+package_name = A
 repository_url = https://api.nuget.org/v3/index.json
 test_mode = true
-version = 10.0.0-rc.2.25502.107
+version = 1.0
 max_depth = 5
-filter = microsoft
+filter = E
 ```
 **Вывод:**
 ```text
 Enter configuration file name (e.g., ../examples/config.ini): ../examples/config.ini
 
 === Parameter Validation ===
-+ Package name: Microsoft.Extensions.DependencyInjection
++ Package name: A
 + Repository URL: https://api.nuget.org/v3/index.json
 + Test mode: enabled
-+ Package version: 10.0.0-rc.2.25502.107
++ Package version: 1.0
 + Max depth: 5
-+ Filter: microsoft
++ Filter: E
++ All parameters are valid
 
+=== Building Dependency Graph ===
+Starting BFS traversal from: A v1.0
+Max depth: 5
+Filter: skipping packages containing 'E'
 
-=== Dependency Analysis ===
-Test mode: using test data
+  [FILTERED] E (contains 'E')
+  [FILTERED] E (contains 'E')
 
-=== Direct Dependencies for Microsoft.Extensions.DependencyInjection v10.0.0-rc.2.25502.107 ===
--> Microsoft.Bcl.AsyncInterfaces v10.0.0-rc.2.25502.107
--> Microsoft.Extensions.DependencyInjection.Abstractions v10.0.0-rc.2.25502.107        
--> System.Threading.Tasks.Extensions v4.6.3
-Total dependencies: 3
-=====================================
-Для продолжения нажмите любую клавишу . . .
+=== Dependency Graph for A ===
+Total packages in graph: 9
+
+Graph structure:
+A v1.0 (depth: 0) [ROOT]
+  - B v1.0 (depth: 1)
+  - C v1.0 (depth: 1)
+    - D v1.0 (depth: 2)
+    - F v1.0 (depth: 2)
+      - G v1.0 (depth: 3)
+      - H v1.0 (depth: 3)
+        - I v1.0 (depth: 4)
+          - J v1.0 (depth: 5)
+
+Для продолжения нажмите любую клавишу . . . 
 ```
 
 **examples/configReal.ini (реальный режим):**
@@ -104,11 +121,11 @@ repository_url = https://api.nuget.org/v3/index.json
 test_mode = false
 version = 10.0.0-rc.2.25502.107
 max_depth = 5
-filter = microsoft
+filter = Microsoft
 ```
 **Вывод:**
 ```text
-Enter configuration file name (e.g., ../examples/config.ini): ../examples/configReal.ini
+Enter configuration file name (e.g., ../examples/config.ini): ../examples/configReal.ini 
 
 === Parameter Validation ===
 + Package name: Microsoft.Extensions.Logging
@@ -116,24 +133,53 @@ Enter configuration file name (e.g., ../examples/config.ini): ../examples/config
 + Test mode: disabled
 + Package version: 10.0.0-rc.2.25502.107
 + Max depth: 5
-+ Filter: microsoft
++ Filter: Microsoft
 + All parameters are valid
 
-=== Dependency Analysis ===
-Real mode: getting data from NuGet repository
+=== Building Dependency Graph ===
+Starting BFS traversal from: Microsoft.Extensions.Logging v10.0.0-rc.2.25502.107
+Max depth: 5
+Filter: skipping packages containing 'Microsoft'
+
 Trying to download real data from NuGet...
 URL: https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging/10.0.0-rc.2.25502.107/microsoft.extensions.logging.nuspec
 OK! Package downloaded successfully - found 6 dependencies
+  [FILTERED] Microsoft.Bcl.AsyncInterfaces (contains 'Microsoft')
+  [FILTERED] Microsoft.Extensions.DependencyInjection (contains 'Microsoft')
+  [FILTERED] Microsoft.Extensions.Logging.Abstractions (contains 'Microsoft')
+  [FILTERED] Microsoft.Extensions.Options (contains 'Microsoft')
+Trying to download real data from NuGet...
+URL: https://api.nuget.org/v3-flatcontainer/system.diagnostics.diagnosticsource/10.0.0-rc.2.25502.107/system.diagnostics.diagnosticsource.nuspec
+OK! Package downloaded successfully - found 2 dependencies
+Trying to download real data from NuGet...
+URL: https://api.nuget.org/v3-flatcontainer/system.valuetuple/4.6.1/system.valuetuple.nuspec 
+OK! Package downloaded successfully - no dependencies found
+Trying to download real data from NuGet...
+URL: https://api.nuget.org/v3-flatcontainer/system.memory/4.6.3/system.memory.nuspec
+OK! Package downloaded successfully - found 3 dependencies
+  [CYCLE DETECTED] System.Runtime.CompilerServices.Unsafe v6.1.2
+Trying to download real data from NuGet...
+URL: https://api.nuget.org/v3-flatcontainer/system.runtime.compilerservices.unsafe/6.1.2/system.runtime.compilerservices.unsafe.nuspec
+OK! Package downloaded successfully - no dependencies found
+Trying to download real data from NuGet...
+URL: https://api.nuget.org/v3-flatcontainer/system.buffers/4.6.1/system.buffers.nuspec       
+OK! Package downloaded successfully - no dependencies found
+Trying to download real data from NuGet...
+tors.nuspec
+OK! Package downloaded successfully - no dependencies found
 
-=== Direct Dependencies for Microsoft.Extensions.Logging v10.0.0-rc.2.25502.107 ===    
--> Microsoft.Bcl.AsyncInterfaces v10.0.0-rc.2.25502.107
--> Microsoft.Extensions.DependencyInjection v10.0.0-rc.2.25502.107
--> Microsoft.Extensions.Logging.Abstractions v10.0.0-rc.2.25502.107
--> Microsoft.Extensions.Options v10.0.0-rc.2.25502.107
--> System.Diagnostics.DiagnosticSource v10.0.0-rc.2.25502.107
--> System.ValueTuple v4.6.1
-Total dependencies: 6
-=====================================
+=== Dependency Graph for Microsoft.Extensions.Logging ===
+Total packages in graph: 7
+
+Graph structure:
+Microsoft.Extensions.Logging v10.0.0-rc.2.25502.107 (depth: 0) [ROOT]
+  - System.Diagnostics.DiagnosticSource v10.0.0-rc.2.25502.107 (depth: 1)
+  - System.ValueTuple v4.6.1 (depth: 1)
+    - System.Memory v4.6.3 (depth: 2)
+    - System.Runtime.CompilerServices.Unsafe v6.1.2 (depth: 2)
+      - System.Buffers v4.6.1 (depth: 3)
+      - System.Numerics.Vectors v4.6.1 (depth: 3)
+
 Для продолжения нажмите любую клавишу . . .
 ```
 
@@ -153,10 +199,4 @@ max_depth = f
 Error: Invalid repository URL: must be a valid http/https URL with domain
 Error: Configuration contains errors. Fix config file and try again.
 Для продолжения нажмите любую клавишу . . . 
-```
-
-### Запуск приложения
-
-```bash
-DepViz.exe
 ```

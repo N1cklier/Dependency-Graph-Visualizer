@@ -3,10 +3,22 @@
 #include <string>
 #include <map>
 #include <vector>
-#include <cstdlib>  // для system() - вызов команд системы
+#include <queue>
+#include <set>
+#include <cstdlib> 
 #include <algorithm>
 
 using namespace std;
+
+// Структура для хранения информации о пакете
+struct PackageInfo {
+    string name;
+    string version;
+    int depth; 
+    
+    PackageInfo(const string& n, const string& v, int d = 0) 
+        : name(n), version(v), depth(d) {}
+};
 
 // Класс для работы с config.ini
 class ConfigParser {
@@ -65,7 +77,7 @@ public:
     int getInt(const string& key) const {
         string value = getString(key);
         try {
-            return stoi(value);  // преобразуем строку в число
+            return stoi(value); 
         } catch (const exception& e) {
             throw runtime_error("Error: Cannot convert parameter '" + key + "' to number: " + value);
         }
@@ -74,7 +86,7 @@ public:
     // Получить булево значение параметра
     bool getBool(const string& key) const {
         string value = getString(key);
-        // Проверяем разные варианты написания true/false
+
         if (value == "true" || value == "yes" || value == "on" || value == "1") {
             return true;
         } else if (value == "false" || value == "no" || value == "off" || value == "0") {
@@ -84,7 +96,7 @@ public:
         }
     }
     
-    // Получить все параметры (для вывода)
+    // Получить все параметры
     const map<string, string>& getAllParameters() const {
         return config;
     }
@@ -104,61 +116,70 @@ public:
                           const string& repoUrl, bool test)
         : packageName(pkgName), version(ver), repositoryUrl(repoUrl), testMode(test) {}
 
-    // Главный метод - получить зависимости пакета
-    vector<pair<string, string>> getDirectDependencies() {
+    // Получить прямые зависимости пакета
+    vector<pair<string, string>> getDirectDependencies(const string& pkgName = "", const string& pkgVersion = "") {
+        string currentPackage = pkgName.empty() ? packageName : pkgName;
+        string currentVersion = pkgVersion.empty() ? version : pkgVersion;
+        
         if (testMode) {
-            // ТЕСТОВЫЙ РЕЖИМ
-            cout << "Test mode: using test data" << endl;
-            return getTestDependencies();
+            return getTestDependencies(currentPackage, currentVersion);
         } else {
-            // РЕАЛЬНЫЙ РЕЖИМ
-            cout << "Real mode: getting data from NuGet repository" << endl;
-            return downloadDependenciesFromNuGet();
+            return downloadDependenciesFromNuGet(currentPackage, currentVersion);
         }
     }
 
 private:
-    // Тестовые данные - если test_mode = true или если нет интернета
-    vector<pair<string, string>> getTestDependencies() {
-        if (packageName == "Newtonsoft.Json") {
+    // Тестовые данные
+    vector<pair<string, string>> getTestDependencies(const string& pkgName, const string& pkgVersion) {
+        // Тестовый граф с циклическими зависимостями
+        if (pkgName == "A") {
+            return {{"B", "1.0"}, {"C", "1.0"}};
+        }
+        else if (pkgName == "B") {
+            return {{"D", "1.0"}, {"E", "1.0"}};
+        }
+        else if (pkgName == "C") {
+            return {{"E", "1.0"}, {"F", "1.0"}};
+        }
+        else if (pkgName == "D") {
+            return {{"G", "1.0"}};
+        }
+        else if (pkgName == "E") {
+            return {{"G", "1.0"}, {"H", "1.0"}};
+        }
+        else if (pkgName == "F") {
+            return {{"H", "1.0"}};
+        }
+        else if (pkgName == "G") {
+            return {{"I", "1.0"}};
+        }
+        else if (pkgName == "H") {
             return {}; // Нет зависимостей
         }
-        else if (packageName == "Microsoft.Extensions.DependencyInjection") {
-        return {
-            {"Microsoft.Bcl.AsyncInterfaces", "10.0.0-rc.2.25502.107"},
-            {"Microsoft.Extensions.DependencyInjection.Abstractions", "10.0.0-rc.2.25502.107"},
-            {"System.Threading.Tasks.Extensions", "4.6.3"}
-        };
+        else if (pkgName == "I") {
+            return {{"J", "1.0"}}; // Циклическая зависимость
         }
-        else if (packageName == "Microsoft.EntityFrameworkCore.SqlServer") {
-            return {
-                {"Microsoft.Data.SqlClient", "6.1.1"},
-                {"Microsoft.EntityFrameworkCore.Relational", "10.0.0-rc.2.25502.107"},
-                {"Microsoft.Extensions.Caching.Memory", "10.0.0-rc.2.25502.107"},
-                {"Microsoft.Extensions.Configuration.Abstractions", "10.0.0-rc.2.25502.107"},
-                {"Microsoft.Extensions.Logging", "10.0.0-rc.2.25502.107"}
-            };
+        else if (pkgName == "J") {
+            return {{"I", "1.0"}}; // Циклическая зависимость
         }
-        else {
-            // Для неизвестных пакетов - базовые системные зависимости
-            return {
-                {"System.Runtime", "4.3.1"},
-                {"System.Collections", "4.3.0"}
-            };
-        }
+        // Для неизвестных пакетов - нет зависимостей
+        return {};
     }
 
-    // Скачать реальные зависимости из интернета
-    vector<pair<string, string>> downloadDependenciesFromNuGet() {
+    // Загрузка реальных зависимостей
+    vector<pair<string, string>> downloadDependenciesFromNuGet(const string& pkgName = "", const string& pkgVersion = "") {
+        string currentPackage = pkgName.empty() ? packageName : pkgName;
+        string currentVersion = pkgVersion.empty() ? version : pkgVersion;
+        
         vector<pair<string, string>> dependencies;
         
-        string lowerPackageName = packageName;
+        string lowerPackageName = currentPackage;
         transform(lowerPackageName.begin(), lowerPackageName.end(), lowerPackageName.begin(), ::tolower);
         string nuspecUrl;
         if (repositoryUrl.find("api.nuget.org") != string::npos) {
             // NuGet v3 API - стандартный формат
             nuspecUrl = "https://api.nuget.org/v3-flatcontainer/" + 
-                   lowerPackageName + "/" + version + "/" + 
+                   lowerPackageName + "/" + currentVersion + "/" + 
                    lowerPackageName + ".nuspec";
         } else {
             // Другие репозитории - используем как есть
@@ -176,7 +197,7 @@ private:
         if (result != 0) {
             cout << "X Cannot download from NuGet (network error)" << endl;
             cout << "-> Using test data for demonstration" << endl;
-            return getTestDependencies();
+            return getTestDependencies(currentPackage, currentVersion);
         }
         
         // Читаем скачанный файл
@@ -184,7 +205,7 @@ private:
         if (!file.is_open()) {
             cout << "X Cannot read downloaded file" << endl;
             cout << "-> Using test data for demonstration" << endl;
-            return getTestDependencies();
+            return getTestDependencies(currentPackage, currentVersion);
         }
         
         string xmlContent;
@@ -206,10 +227,11 @@ private:
         if (xmlContent.find("<Error>") != string::npos) {
             cout << "X NuGet API error: package not found or API unavailable" << endl;
             cout << "-> Using test data for demonstration" << endl;
-            return getTestDependencies();
+            return getTestDependencies(currentPackage, currentVersion);
+
         }
         
-        // Если дошли сюда - значит получили валидный XML, парсим реальные данные
+        // Получили валидный XML, парсим реальные данные
         dependencies = parseDependenciesFromXml(xmlContent);
         system("del temp_package.xml 2>nul");
         
@@ -226,52 +248,107 @@ private:
     vector<pair<string, string>> parseDependenciesFromXml(const string& xmlContent) {
         map<string, string> uniqueDeps;
         
-        // Ищем все теги <dependency в XML независимо от того где они находятся
+        // Ищем все теги <dependency в XML
         size_t pos = 0;
         while ((pos = xmlContent.find("<dependency", pos)) != string::npos) {
-            // Ищем атрибут id="имя_пакета"
             size_t idStart = xmlContent.find("id=\"", pos);
             if (idStart == string::npos) {
-                pos++;  // не нашли - идем дальше
+                pos++;
                 continue;
             }
-            idStart += 4;  // пропускаем "id=\""
+            idStart += 4;
             
-            // Ищем закрывающую кавычку
             size_t idEnd = xmlContent.find("\"", idStart);
             if (idEnd == string::npos) {
                 pos++;
                 continue;
             }
             
-            // Вырезаем имя пакета
             string packageId = xmlContent.substr(idStart, idEnd - idStart);
             
-            // Ищем атрибут version="версия"
-            string packageVersion = "any";  // если версия не указана
+            string packageVersion = "any"; 
             size_t versionStart = xmlContent.find("version=\"", idEnd);
             if (versionStart != string::npos) {
-                versionStart += 9;  // пропускаем "version=\""
+                versionStart += 9;
                 size_t versionEnd = xmlContent.find("\"", versionStart);
                 if (versionEnd != string::npos) {
                     packageVersion = xmlContent.substr(versionStart, versionEnd - versionStart);
                 }
             }
             
-            // Добавляем в map для устранения дубликатов
             uniqueDeps[packageId] = packageVersion;
-
-            // Переходим к поиску следующей зависимости
             pos = idEnd;
         }
 
-        // Преобразуем map в vector
         vector<pair<string, string>> dependencies;
         for (const auto& dep : uniqueDeps) {
             dependencies.push_back({dep.first, dep.second});
         }
         
         return dependencies;
+    }
+};
+
+// Класс для построения графа зависимостей
+class DependencyGraph {
+private:
+    NuGetDependencyFetcher& fetcher;
+    string filter;
+    int maxDepth;
+    
+    // Множество для отслеживания посещенных пакетов (для циклов)
+    set<string> visitedPackages;
+    
+public:
+    DependencyGraph(NuGetDependencyFetcher& f, const string& flt, int depth) 
+        : fetcher(f), filter(flt), maxDepth(depth) {}
+    
+    // Рекурсивный BFS для построения графа
+    vector<PackageInfo> buildDependencyGraph(const string& startPackage, const string& startVersion) {
+        vector<PackageInfo> graph;
+        queue<PackageInfo> q;
+        visitedPackages.clear();
+        
+        // Начинаем с корневого пакета
+        q.push(PackageInfo(startPackage, startVersion, 0));
+        visitedPackages.insert(startPackage + "@" + startVersion);
+        
+        while (!q.empty()) {
+            PackageInfo current = q.front();
+            q.pop();
+            
+            graph.push_back(current);
+            
+            // Если достигли максимальной глубины - не идем дальше
+            if (current.depth >= maxDepth) {
+                continue;
+            }
+            
+            // Получаем зависимости текущего пакета
+            vector<pair<string, string>> dependencies = fetcher.getDirectDependencies(current.name, current.version);
+            
+            for (const auto& dep : dependencies) {
+                string depKey = dep.first + "@" + dep.second;
+                
+                // Проверяем фильтр - пропускаем пакеты, содержащие подстроку фильтра
+                if (!filter.empty() && dep.first.find(filter) != string::npos) {
+                    cout << "  [FILTERED] " << dep.first << " (contains '" << filter << "')" << endl;
+                    continue;
+                }
+                
+                // Проверяем циклические зависимости
+                if (visitedPackages.find(depKey) != visitedPackages.end()) {
+                    cout << "  [CYCLE DETECTED] " << dep.first << " v" << dep.second << endl;
+                    continue;
+                }
+                
+                // Добавляем в очередь для дальнейшего обхода
+                visitedPackages.insert(depKey);
+                q.push(PackageInfo(dep.first, dep.second, current.depth + 1));
+            }
+        }
+        
+        return graph;
     }
 };
 
@@ -285,7 +362,6 @@ bool demonstrateErrorHandling(ConfigParser& parser) {
         string repositoryUrl = parser.getString("repository_url");
         cout << "+ Repository URL: " << repositoryUrl << endl;
         
-        // Проверка URL
         if (repositoryUrl.empty() || 
             (repositoryUrl.find("http://") != 0 && repositoryUrl.find("https://") != 0) ||
             repositoryUrl.find(".") == string::npos) {
@@ -305,12 +381,40 @@ bool demonstrateErrorHandling(ConfigParser& parser) {
         cout << "+ Filter: " << filter << endl;
         
         cout << "+ All parameters are valid" << endl;
-        return true; // Все параметры валидны
+        return true;
         
     } catch (const exception& e) {
         cerr << "Error: " << e.what() << endl;
-        return false; // Есть ошибки
+        return false;
     }
+}
+
+// Визуализация графа зависимостей
+void visualizeDependencyGraph(const vector<PackageInfo>& graph, const string& rootPackage) {
+    cout << "\n=== Dependency Graph for " << rootPackage << " ===" << endl;
+    cout << "Total packages in graph: " << graph.size() << endl;
+    cout << "\nGraph structure:" << endl;
+    
+    for (const auto& pkg : graph) {
+        for (int i = 0; i < pkg.depth; i++) {
+            cout << "  ";
+        }
+        
+        if (pkg.depth > 0) {
+            cout << "- ";
+        }
+        
+        cout << pkg.name << " v" << pkg.version;
+        cout << " (depth: " << pkg.depth << ")";
+        
+        if (pkg.depth == 0) {
+            cout << " [ROOT]";
+        }
+        
+        cout << endl;
+    }
+    
+    cout << endl;
 }
 
 // Вывод зависимостей
@@ -344,10 +448,10 @@ int main() {
     }
 
     try {
-        // 1. Загружаем настройки из config.ini
+        // Загружаем настройки из config.ini
         parser.loadConfig(filename);
         
-        // 2. ЭТАП 1: Проверяем параметры
+        // Проверяем параметры
         bool allValid = demonstrateErrorHandling(parser);
         
         // Если есть ошибки - останавливаем программу
@@ -355,21 +459,31 @@ int main() {
             throw runtime_error("Configuration contains errors. Fix config file and try again.");
         }
         
-        // 3. ЭТАП 2: Получаем и выводим зависимости
-        cout << "\n=== Dependency Analysis ===" << endl;
+        // Получаем параметры
         string packageName = parser.getString("package_name");
         string version = parser.getString("version");
         string repositoryUrl = parser.getString("repository_url");
         bool testMode = parser.getBool("test_mode");
+        int maxDepth = parser.getInt("max_depth");
+        string filter = parser.getString("filter");
         
-        // Создаем сборщик зависимостей
+        // Создаем сборщик зависимостей и граф
         NuGetDependencyFetcher fetcher(packageName, version, repositoryUrl, testMode);
+        DependencyGraph graphBuilder(fetcher, filter, maxDepth);
         
-        // Получаем зависимости (из интернета или тестовые)
-        vector<pair<string, string>> dependencies = fetcher.getDirectDependencies();
+        cout << "\n=== Building Dependency Graph ===" << endl;
+        cout << "Starting BFS traversal from: " << packageName << " v" << version << endl;
+        cout << "Max depth: " << maxDepth << endl;
+        if (!filter.empty()) {
+            cout << "Filter: skipping packages containing '" << filter << "'" << endl;
+        }
+        cout << endl;
+
+        // Строим граф зависимостей
+        vector<PackageInfo> dependencyGraph = graphBuilder.buildDependencyGraph(packageName, version);
         
-        // Выводим на экран
-        printDependencies(dependencies, packageName, version);
+        // Визуализируем результат
+        visualizeDependencyGraph(dependencyGraph, packageName);
         
     } catch (const exception& e) {
         cerr << "Error: " << e.what() << endl;
