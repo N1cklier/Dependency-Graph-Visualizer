@@ -289,6 +289,14 @@ private:
     }
 };
 
+// Структура для узла графа с детьми
+struct GraphNode {
+    PackageInfo package;
+    vector<GraphNode*> children;
+    
+    GraphNode(const PackageInfo& pkg) : package(pkg) {}
+};
+
 // Класс для построения графа зависимостей
 class DependencyGraph {
 private:
@@ -299,56 +307,134 @@ private:
     // Множество для отслеживания посещенных пакетов (для циклов)
     set<string> visitedPackages;
     
+    // Рекурсивное построение подграфа для пакета
+    GraphNode* buildSubgraph(const string& packageName, const string& version, int depth) {
+        // Проверяем максимальную глубину
+        if (depth > maxDepth) {
+            return nullptr;
+        }
+        
+        string packageKey = packageName + "@" + version;
+        
+        // Проверяем циклические зависимости
+        if (visitedPackages.find(packageKey) != visitedPackages.end()) {
+            cout << "  [CYCLE DETECTED] " << packageName << " v" << version << endl;
+            return nullptr;
+        }
+        
+        // Добавляем пакет в посещенные
+        visitedPackages.insert(packageKey);
+        
+        // Создаем узел для текущего пакета
+        GraphNode* node = new GraphNode(PackageInfo(packageName, version, depth));
+        
+        // Получаем зависимости текущего пакета
+        vector<pair<string, string>> dependencies = fetcher.getDirectDependencies(packageName, version);
+        
+        // Обрабатываем каждую зависимость
+        for (const auto& dep : dependencies) {
+            // Проверяем фильтр - пропускаем пакеты, содержащие подстроку фильтра
+            if (!filter.empty() && dep.first.find(filter) != string::npos) {
+                cout << "  [FILTERED] " << dep.first << " (contains '" << filter << "')" << endl;
+                continue;
+            }
+            
+            // Рекурсивно строим подграф для зависимости
+            GraphNode* child = buildSubgraph(dep.first, dep.second, depth + 1);
+            if (child != nullptr) {
+                node->children.push_back(child);
+            }
+        }
+        
+        return node;
+    }
+    
+    // Рекурсивный сбор всех узлов графа в вектор
+    void collectAllNodes(GraphNode* node, vector<PackageInfo>& result) {
+        if (node == nullptr) return;
+        
+        // Добавляем текущий узел
+        result.push_back(node->package);
+        
+        // Рекурсивно добавляем детей
+        for (GraphNode* child : node->children) {
+            collectAllNodes(child, result);
+        }
+    }
+    
+    // Рекурсивное удаление графа (очистка памяти)
+    void deleteGraph(GraphNode* node) {
+        if (node == nullptr) return;
+        
+        // Рекурсивно удаляем детей
+        for (GraphNode* child : node->children) {
+            deleteGraph(child);
+        }
+        
+        // Удаляем текущий узел
+        delete node;
+    }
+
 public:
     DependencyGraph(NuGetDependencyFetcher& f, const string& flt, int depth) 
         : fetcher(f), filter(flt), maxDepth(depth) {}
     
-    // Рекурсивный BFS для построения графа
+    // Построение графа зависимостей
     vector<PackageInfo> buildDependencyGraph(const string& startPackage, const string& startVersion) {
-        vector<PackageInfo> graph;
-        queue<PackageInfo> q;
         visitedPackages.clear();
         
-        // Начинаем с корневого пакета
-        q.push(PackageInfo(startPackage, startVersion, 0));
-        visitedPackages.insert(startPackage + "@" + startVersion);
+        // Строим граф рекурсивно
+        GraphNode* root = buildSubgraph(startPackage, startVersion, 0);
         
-        while (!q.empty()) {
-            PackageInfo current = q.front();
-            q.pop();
-            
-            graph.push_back(current);
-            
-            // Если достигли максимальной глубины - не идем дальше
-            if (current.depth >= maxDepth) {
-                continue;
-            }
-            
-            // Получаем зависимости текущего пакета
-            vector<pair<string, string>> dependencies = fetcher.getDirectDependencies(current.name, current.version);
-            
-            for (const auto& dep : dependencies) {
-                string depKey = dep.first + "@" + dep.second;
-                
-                // Проверяем фильтр - пропускаем пакеты, содержащие подстроку фильтра
-                if (!filter.empty() && dep.first.find(filter) != string::npos) {
-                    cout << "  [FILTERED] " << dep.first << " (contains '" << filter << "')" << endl;
-                    continue;
-                }
-                
-                // Проверяем циклические зависимости
-                if (visitedPackages.find(depKey) != visitedPackages.end()) {
-                    cout << "  [CYCLE DETECTED] " << dep.first << " v" << dep.second << endl;
-                    continue;
-                }
-                
-                // Добавляем в очередь для дальнейшего обхода
-                visitedPackages.insert(depKey);
-                q.push(PackageInfo(dep.first, dep.second, current.depth + 1));
-            }
+        // Собираем все узлы в вектор
+        vector<PackageInfo> result;
+        collectAllNodes(root, result);
+        
+        // Очищаем память
+        deleteGraph(root);
+        
+        return result;
+    }
+    
+    // Публичный метод для построения дерева для визуализации
+    GraphNode* buildTreeForVisualization(const string& startPackage, const string& startVersion) {
+        visitedPackages.clear();
+        return buildSubgraph(startPackage, startVersion, 0);
+    }
+    
+    // Публичный метод для визуализации дерева
+    void visualizeTree(GraphNode* node, int indent = 0) {
+        if (node == nullptr) return;
+        
+        // Отступы для визуализации иерархии
+        for (int i = 0; i < indent; i++) {
+            cout << "  ";
         }
         
-        return graph;
+        // Простые символы вместо Unicode для надежности
+        if (indent > 0) {
+            cout << "-> ";
+        }
+        
+        // Вывод информации о пакете
+        cout << node->package.name << " v" << node->package.version;
+        
+        // Помечаем корневой пакет
+        if (node->package.depth == 0) {
+            cout << " [ROOT]";
+        }
+        
+        cout << endl;
+        
+        // Рекурсивно визуализируем детей
+        for (GraphNode* child : node->children) {
+            visualizeTree(child, indent + 1);
+        }
+    }
+        
+    // Публичный метод для очистки памяти
+    void cleanupTree(GraphNode* node) {
+        deleteGraph(node);
     }
 };
 
@@ -437,6 +523,9 @@ void printDependencies(const vector<pair<string, string>>& dependencies,
 
 // Главная функция
 int main() {
+    // Установка кодировки консоли для правильного отображения русских символов
+    system("chcp 65001 > nul");
+
     ConfigParser parser;
 
     // Считываем имя файла у пользователя
@@ -479,11 +568,24 @@ int main() {
         }
         cout << endl;
 
-        // Строим граф зависимостей
+        // Строим граф зависимостей и получаем вектор всех пакетов
         vector<PackageInfo> dependencyGraph = graphBuilder.buildDependencyGraph(packageName, version);
-        
-        // Визуализируем результат
-        visualizeDependencyGraph(dependencyGraph, packageName);
+
+        // Строим дерево для правильной визуализации
+        GraphNode* root = graphBuilder.buildTreeForVisualization(packageName, version);
+
+        cout << "\n=== Dependency Graph for " << packageName << " ===" << endl;
+        cout << "Total packages in graph: " << dependencyGraph.size() << endl;
+        cout << "\nGraph structure:" << endl;
+        cout << "================\n" << endl;
+
+        // Визуализируем результат в виде правильного дерева
+        graphBuilder.visualizeTree(root);
+
+        cout << "\n================\n" << endl;
+
+        // Очищаем память, выделенную для графа
+        graphBuilder.cleanupTree(root);
         
     } catch (const exception& e) {
         cerr << "Error: " << e.what() << endl;
